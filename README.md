@@ -1,5 +1,7 @@
 # Flashback ✦ Your year in Anki
 
+[![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/joistad)
+
 An animated, story-style recap of your year in Anki, in the spirit of the year-end "Wrapped" from music apps. It's built from your own review history and **your real cards**, and set to an original soundtrack that's generated live.
 
 ![Flashback in motion](docs/flashback.webp)
@@ -74,6 +76,8 @@ Tested on Anki 26.11. It should work on 2.1.55 and later. A note type that build
 ## Support
 
 Found a bug or have an idea? [Open an issue](../../issues).
+
+If Flashback made you smile, you can [buy me a coffee on Ko-fi](https://ko-fi.com/joistad) ☕
 
 ## Building
 

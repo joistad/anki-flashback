@@ -47,7 +47,7 @@ DEFAULTS: dict[str, Any] = {
     "dismissed_years": [],
 }
 SUGGESTED = (12, 1)
-KOFI_URL = ""  # tip page, shown as an optional link when set
+KOFI_URL = "https://ko-fi.com/joistad"  # tip page, shown as an optional link when set
 
 
 # ------------------------------------------------------------------ config
