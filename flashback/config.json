@@ -1,0 +1,11 @@
+{
+    "unlock_month": 12,
+    "unlock_day": 1,
+    "configured": false,
+    "show_banner": true,
+    "banner_days": 60,
+    "music": true,
+    "volume": 0.7,
+    "seen_years": [],
+    "dismissed_years": []
+}
