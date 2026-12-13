@@ -125,6 +125,23 @@ def _fmt_date(d: dt.date) -> str:
     return d.isoformat()
 
 
+def _study_days(col, ro: int, today: dt.date) -> set[dt.date]:
+    """Every day (in Anki's day, i.e. shifted by the rollover hour) with at least one review."""
+    try:
+        rows = col.db.list(
+            "select distinct date(id / 1000 - ?, 'unixepoch', 'localtime') "
+            "from revlog where ease > 0",
+            ro * 3600,
+        )
+        return {dt.date.fromisoformat(r) for r in rows if r}
+    except Exception:
+        shift = dt.timedelta(hours=ro)
+        return {
+            (dt.datetime.fromtimestamp(i / 1000) - shift).date()
+            for i in col.db.list("select id from revlog where ease > 0")
+        }
+
+
 # ---------------------------------------------------------------- main
 
 def compute(col, year: int, today: dt.date | None = None) -> dict[str, Any]:
@@ -205,32 +222,52 @@ def compute(col, year: int, today: dt.date | None = None) -> dict[str, Any]:
     for i in range(days_elapsed, n_days):
         daily[i] = -1  # future
 
-    # streaks (within the year)
-    longest = cur = 0
-    best_end = -1
-    for i in range(days_elapsed):
-        if daily[i] > 0:
-            cur += 1
-            if cur > longest:
-                longest = cur
-                best_end = i
+    # streaks: a streak counts if it touches this year, but its full length is shown,
+    # including days before 1 Jan (and after 31 Dec, up to today, for a finished year)
+    days = _study_days(col, ro, today)
+    days.update(jan1 + dt.timedelta(days=k) for k in range(days_elapsed) if daily[k] > 0)
+    one = dt.timedelta(days=1)
+
+    def run_around(d: dt.date) -> tuple[dt.date, dt.date]:
+        a = b = d
+        while a - one in days:
+            a -= one
+        while b + one in days and b + one <= today:
+            b += one
+        return a, b
+
+    longest = 0
+    best: tuple[dt.date, dt.date] | None = None
+    k = 0
+    while k < days_elapsed:
+        if daily[k] > 0:
+            a, b = run_around(jan1 + dt.timedelta(days=k))
+            n = (b - a).days + 1
+            if n > longest:
+                longest, best = n, (a, b)
+            k = (b - jan1).days + 1
         else:
-            cur = 0
+            k += 1
     current = 0
-    i = days_elapsed - 1
-    if i >= 0 and daily[i] <= 0:
-        i -= 1  # today not studied yet doesn't break a streak
-    while i >= 0 and daily[i] > 0:
-        current += 1
-        i -= 1
-    streak = {
-        "longest": longest,
-        "start": _fmt_date(jan1 + dt.timedelta(days=best_end - longest + 1)) if longest else None,
-        "end": _fmt_date(jan1 + dt.timedelta(days=best_end)) if longest else None,
-        "startIdx": best_end - longest + 1 if longest else None,
-        "endIdx": best_end if longest else None,
-        "current": current,
-    }
+    anchor = today if today in days else today - one  # today not studied yet doesn't break a streak
+    if anchor in days:
+        a, b = run_around(anchor)
+        if a <= dec31 and b >= jan1:
+            current = (b - a).days + 1
+    if best:
+        a, b = best
+        streak = {
+            "longest": longest,
+            "start": _fmt_date(a),
+            "end": _fmt_date(b),
+            "startIdx": max(0, (a - jan1).days),
+            "endIdx": min(days_elapsed - 1, (b - jan1).days),
+            "startsBefore": a < jan1,
+            "endsAfter": b > dec31,
+            "current": current,
+        }
+    else:
+        streak = {"longest": 0, "start": None, "end": None, "startIdx": None, "endIdx": None, "current": current}
 
     days_studied = sum(1 for v in daily if v > 0)
     busiest_idx = max(range(n_days), key=lambda k: daily[k])

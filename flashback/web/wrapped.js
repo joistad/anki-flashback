@@ -28,6 +28,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const parseD = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
   const dayMonth = (s) => { const d = parseD(s); return `${d.getDate()} ${MONTHS[d.getMonth()]}`; };
+  const dayMonthY = (s) => { const d = parseD(s); return d.getFullYear() !== YEAR ? `${dayMonth(s)} ${d.getFullYear()}` : dayMonth(s); };
   const weekdayOf = (s) => WD[(parseD(s).getDay() + 6) % 7];
   const hex2rgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
@@ -532,7 +533,7 @@
           <div class="lead in" style="--d:.45s">You opened your cards on <b>${pct(ratio)}%</b> of the days in ${YEAR}${D.partial ? ' so far' : ''}.${ratio > 0.9 ? ' That is <b>elite</b> consistency.' : ratio > 0.7 ? ' Most people can’t say that.' : ''}</div>
           <canvas class="heatc" data-cell="${cell}" data-gap="${gap}" data-cols="${cols}"></canvas>
           <div class="months-lbl in" style="--d:1.2s;width:${cols * (cell + gap) + 36}px;margin:0 auto">${MON3.map((m) => `<span>${m}</span>`).join('')}</div>
-          ${st.longest >= 3 ? `<div class="lead in" style="--d:3s;margin-top:14px;font-size:15px">The glowing stretch is your longest streak: <b>${st.longest} days</b> straight.</div>` : ''}`;
+          ${st.longest >= 3 ? `<div class="lead in" style="--d:3s;margin-top:14px;font-size:15px">The glowing stretch is your longest streak: <b>${st.longest} days</b> straight${st.startsBefore ? `, going back to ${parseD(st.start).getFullYear()}` : ''}.</div>` : ''}`;
       },
       enter: (el) => {
         drawHeatmap(el.querySelector('.heatc'), TH.calendar, st);
@@ -549,7 +550,7 @@
           <div class="flame pop" style="--d:.1s"><div class="f1"></div><div class="f2"></div><div class="f3"></div></div>
           <div class="mega zoom" style="--d:.4s"><span class="beat grad">${cnt(st.longest, 400, 2000)}</span></div>
           <div class="unit in" style="--d:.9s">day streak</div>
-          <div class="lead in" style="--d:1.6s;margin-top:14px">${dayMonth(st.start)} → ${dayMonth(st.end)}. ${quip}</div>
+          <div class="lead in" style="--d:1.6s;margin-top:14px">${dayMonthY(st.start)} → ${dayMonthY(st.end)}. ${quip}</div>
           ${st.current >= 2 ? `<div class="chips"><div class="chip hot pop" style="--d:2.6s"><span class="v">🔥 ${st.current} days</span><span class="k">and counting: your streak right now</span></div></div>` : ''}`,
         enter: () => later(() => FX.pop(), 2400),
       });
