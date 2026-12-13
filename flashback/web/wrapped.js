@@ -48,20 +48,19 @@
 
   function peakWindow() {
     const H = D.hours || new Array(24).fill(0);
-    let best = 0, bh = 0;
-    for (let h = 0; h < 24; h++) {
-      const v = H[h] + H[(h + 1) % 24] + H[(h + 2) % 24];
-      if (v > best) { best = v; bh = h; }
-    }
+    // The name follows the peak hour shown on screen, so the two always agree.
+    // (It used to come from the busiest 3-hour window, which could disagree with the peak
+    // hour for people with a sharp morning spike and a longer evening session.)
     const peakHour = H.indexOf(Math.max(...H));
-    const center = (bh + 1) % 24;
+    const c = peakHour;
     let p;
-    if (center >= 22 || center < 4) p = { name: 'Night Owl', emoji: '🦉', night: true };
-    else if (center < 8) p = { name: 'Early Bird', emoji: '🌅' };
-    else if (center < 11) p = { name: 'Morning Person', emoji: '☕' };
-    else if (center < 14) p = { name: 'Lunch-Break Learner', emoji: '🥪' };
-    else if (center < 18) p = { name: 'Afternoon Grinder', emoji: '📚' };
+    if (c >= 22 || c < 4) p = { name: 'Night Owl', emoji: '🦉', night: true };
+    else if (c < 8) p = { name: 'Early Bird', emoji: '🌅' };
+    else if (c < 11) p = { name: 'Morning Person', emoji: '☕' };
+    else if (c < 14) p = { name: 'Lunch-Break Learner', emoji: '🥪' };
+    else if (c < 18) p = { name: 'Afternoon Grinder', emoji: '📚' };
     else p = { name: 'Evening Scholar', emoji: '🌆', night: true };
+    const bh = (peakHour + 23) % 24; // the hours around the peak, for the clock slide
     const tot = sum(H) || 1;
     p.window = [bh, (bh + 1) % 24, (bh + 2) % 24];
     p.peakHour = peakHour;
@@ -84,11 +83,11 @@
       night: { n: 'XVIII', emo: '🦉', title: 'The Night Owl', pal: ['#312e81', '#7c3aed', '#f0abfc'],
         desc: 'While everyone else slept, you were quietly levelling up. Your brain does its best work after dark.',
         traits: [`${pct(PERSONA.nightShare)}% after 22:00`, `Peak ${hh(PERSONA.peakHour)}:00`, `${fmt(reviews)} reviews`],
-        score: PERSONA.nightShare >= 0.3 ? 0.55 + PERSONA.nightShare : 0 },
+        score: PERSONA.nightShare >= 0.3 && PERSONA.night ? 0.55 + PERSONA.nightShare : 0 }, // only if the peak is in the evening/night
       early: { n: 'XIX', emo: '🌅', title: 'The Early Bird', pal: ['#f97316', '#facc15', '#fb7185'],
         desc: 'First light, first reviews. Your cards are done before the world starts asking things of you.',
         traits: [`${pct(PERSONA.morningShare)}% before 08:00`, `Peak ${hh(PERSONA.peakHour)}:00`, `${fmt(reviews)} reviews`],
-        score: PERSONA.morningShare >= 0.25 ? 0.6 + PERSONA.morningShare : 0 },
+        score: PERSONA.morningShare >= 0.25 && PERSONA.peakHour >= 4 && PERSONA.peakHour < 11 ? 0.6 + PERSONA.morningShare : 0 }, // only if the peak is in the morning
       grinder: { n: 'VIII', emo: '⚙️', title: 'The Grinder', pal: ['#f43f5e', '#f97316', '#fde047'],
         desc: 'Hundreds of cards a day is not a phase, it is a lifestyle. The review queue fears you.',
         traits: [`${fmt(T.avgPerStudyDay)} per study day`, `${fmt(reviews)} reviews`, `${fmt(hours)} hours`],
@@ -603,9 +602,10 @@
       const wmax = Math.max(1, ...wk), wTop = wk.indexOf(Math.max(...wk));
       const totalH = sum(Hs) || 1;
       let fact;
-      if (P.night) fact = `<b>${pct(P.nightShare)}%</b> of your reviews happened after 22:00${P.name === 'Evening Scholar' ? `, and <b>${pct(P.eveningShare)}%</b> between 18:00 and 22:00` : ''}.`;
+      if (P.name === 'Evening Scholar') fact = `<b>${pct(P.eveningShare)}%</b> of your reviews happened between 18:00 and 22:00${P.nightShare >= 0.05 ? `, and <b>${pct(P.nightShare)}%</b> after that` : ''}.`;
+      else if (P.night) fact = `<b>${pct(P.nightShare)}%</b> of your reviews happened after 22:00.`;
       else if (P.name === 'Early Bird') fact = `<b>${pct(P.morningShare)}%</b> of your reviews happened before 08:00.`;
-      else fact = `Your three busiest hours (${hh(P.window[0])}:00–${hh((P.window[2] + 1) % 24)}:00) held <b>${pct((Hs[P.window[0]] + Hs[P.window[1]] + Hs[P.window[2]]) / totalH)}%</b> of everything you did.`;
+      else fact = `The hours around it (${hh(P.window[0])}:00–${hh((P.window[2] + 1) % 24)}:00) held <b>${pct((Hs[P.window[0]] + Hs[P.window[1]] + Hs[P.window[2]]) / totalH)}%</b> of everything you did.`;
       S.push({
         id: 'clock', theme: P.night ? TH.clockNight : TH.clockDay, energy: 1, dur: 10,
         html: () => {
