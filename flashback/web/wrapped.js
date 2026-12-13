@@ -862,7 +862,7 @@
           <div class="h1 in" style="--d:.2s;margin-bottom:22px">That was your year.</div>
           <div class="poster">
             <div class="tile big" style="--d:.35s"><div class="k">Reviews</div><div class="v grad">${fmt(reviews)}</div><div class="s">${fmt1(hours)} hours across ${T.daysStudied} days</div></div>
-            <div class="tile" style="--d:.5s"><div class="k">Longest streak</div><div class="v">${st.longest || 0} days</div><div class="s">${st.current >= 2 ? `${st.current} and counting` : 'best run of the year'}</div></div>
+            <div class="tile" style="--d:.5s"><div class="k">Longest streak</div><div class="v">${fmt(st.longest || 0)}<span class="u">${(st.longest || 0) === 1 ? 'day' : 'days'}</span></div><div class="s">${st.current >= 2 ? `${st.current} and counting` : 'best run of the year'}</div></div>
             <div class="tile" style="--d:.6s"><div class="k">New cards</div><div class="v">${fmt(T.newCards)}</div><div class="s">${fmt(T.uniqueCards)} cards seen</div></div>
             <div class="tile" style="--d:.7s"><div class="k">Recall</div><div class="v">${pct(recall)}%</div><div class="s">of reviews passed</div></div>
             <div class="tile" style="--d:.8s"><div class="k">Peak hour</div><div class="v">${hh(PERSONA.peakHour)}:00</div><div class="s">${PERSONA.emoji} ${PERSONA.name}</div></div>
@@ -876,7 +876,20 @@
           </div>
           ${SET.kofi ? `<div class="in" style="--d:1.8s;margin-top:14px"><button class="kofi" data-act="kofi">☕ Enjoyed this? Buy me a coffee</button></div>` : ''}`;
       },
-      enter: () => later(() => FX.pop(), 400),
+      enter: (el) => {
+        later(() => FX.pop(), 400);
+        // shrink any tile value that doesn't fit its box (long streaks, deck names, big numbers)
+        const fitAll = () => el.querySelectorAll('.tile .v').forEach((v) => {
+          v.style.fontSize = '';
+          let size = parseFloat(getComputedStyle(v).fontSize);
+          const min = size * 0.55;
+          while (v.scrollWidth > v.clientWidth + 1 && size > min) { size -= 1; v.style.fontSize = size + 'px'; }
+        });
+        fitAll();
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);
+        const onR = () => { if (el.isConnected) fitAll(); else removeEventListener('resize', onR); };
+        addEventListener('resize', onR);
+      },
     });
     return S;
   }
@@ -915,7 +928,7 @@
       ['Reviews', fmt(reviews)],
       ['Hours studied', fmt1(hours)],
       ['Days studied', `${T.daysStudied}`],
-      ['Longest streak', `${st.longest || 0} days`],
+      ['Longest streak', `${fmt(st.longest || 0)} days`],
       ['New cards', fmt(T.newCards)],
       ['Recall', `${pct(recall)}%`],
       ['Top deck', decks[0] ? deckParts(decks[0].name).leaf : '—'],
