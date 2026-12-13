@@ -51,8 +51,62 @@
       if (!this.ctx) return this._fallbackClock();
       this._setup();
       this.nextTime = this.ctx.currentTime + 0.1;
-      this.timer = setInterval(() => this._schedule(), 40);
+      this.rebuilds = 0;
+      this._lastCT = -1; this._lastMove = performance.now(); this._lastResume = 0;
+      this._startTimer();
       if (this.ctx.state === 'suspended') this.ctx.resume();
+    }
+
+    // Two clocks: a worker (not throttled when the window is in the background)
+    // plus a plain interval in case workers are blocked. Ticks are idempotent.
+    _startTimer() {
+      const tick = () => this._tick();
+      try {
+        const src = 'let i=null;onmessage=e=>{clearInterval(i);if(e.data>0)i=setInterval(()=>postMessage(0),e.data)}';
+        this.worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        this.worker.onmessage = tick;
+        this.worker.onerror = () => { this.worker = null; };
+        this.worker.postMessage(40);
+      } catch (e) { this.worker = null; }
+      this.timer = setInterval(tick, 40);
+    }
+
+    // Watchdog: keep the context running, rebuild it if its clock freezes
+    // (e.g. the audio device changed), then schedule notes.
+    _tick() {
+      const c = this.ctx;
+      if (!c || this.stopped) return;
+      const now = performance.now();
+      if (c.state === 'running') {
+        if (c.currentTime !== this._lastCT) { this._lastCT = c.currentTime; this._lastMove = now; }
+        else if (now - this._lastMove > 2000) { this._rebuild(); return; }
+      } else {
+        this._lastMove = now;
+        if (c.state !== 'closed' && now - this._lastResume > 1000) {
+          this._lastResume = now;
+          try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* */ }
+        }
+        if (c.state === 'closed') { this._rebuild(); return; }
+      }
+      this._schedule();
+    }
+
+    _close(c) {
+      if (!c || c.state === 'closed') return;
+      try { const p = c.close(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* */ }
+    }
+
+    _rebuild() {
+      if (this.rebuilds >= 5) return;
+      this.rebuilds++;
+      this._close(this.ctx);
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { this.ctx = new AC(); } catch (e) { this.ctx = null; return; }
+      this._setup();
+      this.queue = [];
+      this.nextTime = this.ctx.currentTime + 0.1;
+      this._lastCT = -1; this._lastMove = performance.now();
+      if (this.ctx.state === 'suspended') this.resume();
     }
 
     _setup() {
@@ -85,7 +139,7 @@
       this.noise = this._noiseBuffer(3);
     }
 
-    resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+    resume() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') { try { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* */ } } }
 
     setEnergy(e) { this.pending = Math.max(0, Math.min(3, e)); }
 
@@ -99,8 +153,10 @@
     }
 
     stop() {
+      this.stopped = true;
       clearInterval(this.timer); clearInterval(this.fbTimer);
-      if (this.ctx) { try { this.ctx.close(); } catch (e) { /* */ } }
+      if (this.worker) { try { this.worker.terminate(); } catch (e) { /* */ } this.worker = null; }
+      this._close(this.ctx);
       this.ctx = null;
     }
 
@@ -109,6 +165,7 @@
       const t = this.now();
       while (this.queue.length && this.queue[0].t <= t) {
         const b = this.queue.shift();
+        if (t - b.t > 0.25) continue; // stale (window was hidden): don't fire a pile of beats at once
         for (const fn of this.listeners) { try { fn(b); } catch (e) { /* */ } }
       }
     }
@@ -128,8 +185,12 @@
       if (!c) return;
       const s16 = this.spb / 4;
       if (this.nextTime < c.currentTime - 0.05) this.nextTime = c.currentTime + 0.05; // recovered from a stall
-      while (this.nextTime < c.currentTime + 0.32) {
-        this._playStep(this.step, this.nextTime, s16);
+      // look further ahead when hidden: background timers can be throttled to 1/s
+      const ahead = document.hidden ? 1.4 : 0.32;
+      while (this.nextTime < c.currentTime + ahead) {
+        // one bad note must never freeze the sequencer on the same step
+        try { this._playStep(this.step, this.nextTime, s16); }
+        catch (e) { if (!this._warned) { this._warned = true; console.error('music', e); } }
         this.nextTime += s16;
         this.step++;
       }

@@ -1141,7 +1141,9 @@
     window.addEventListener('pointerup', onUp);
     window.addEventListener('keydown', onKey);
     document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) { e.stopPropagation(); act(b.dataset.act); } });
-    document.addEventListener('visibilitychange', () => { if (document.hidden && started) setPaused(true); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && started) setPaused(true); else if (!document.hidden) music.resume(); });
+    window.addEventListener('focus', () => music.resume());
+    document.addEventListener('pointerdown', () => music.resume(), true);
 
     SLIDES = buildSlides();
     buildProgress();
