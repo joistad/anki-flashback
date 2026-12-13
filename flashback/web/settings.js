@@ -76,7 +76,7 @@
 
     function testSound() {
       try {
-        if (!music) { music = new window.AWMusic({ volume: st.volume }); music.ctx = new (window.AudioContext || window.webkitAudioContext)(); music._setup(); }
+        if (!music) { music = new window.AWMusic({ volume: st.volume, files: false }); music.ctx = new (window.AudioContext || window.webkitAudioContext)(); music._setup(); }
         music.volume = st.volume;
         music.master.gain.value = st.volume;
         if (music.ctx.state === 'suspended') music.ctx.resume();

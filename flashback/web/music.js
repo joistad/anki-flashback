@@ -7,6 +7,20 @@
 
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+  // Pre-rendered soundtrack (rendered offline with this same engine, see render/):
+  // live synthesis costs 25-40% of a CPU core, buffer playback ~1%.
+  const BASE = ((document.currentScript && document.currentScript.src) || '').replace(/[^/]*$/, '') + 'audio/';
+  const FILES = ['loop0', 'loop1', 'loop2', 'loop3', 'whoosh', 'riser', 'impact', 'sparkle'];
+  const FILE_GAIN = 2; // files are stored at half level (pre-compressor peaks exceed full scale)
+  let fetched = null; // shared ArrayBuffer fetches, started as soon as the player loads
+  function prefetch() {
+    if (!fetched && window.fetch) {
+      fetched = Promise.all(FILES.map((f) => fetch(BASE + f + '.ogg').then((r) => { if (!r.ok) throw new Error(f); return r.arrayBuffer(); })));
+      fetched.catch(() => {});
+    }
+    return fetched;
+  }
+
   // 8-bar form. pad = voicing, bass = root (octave 2), arp = chord tones up high
   const PROG = [
     { pad: [57, 60, 64], bass: 45, arp: [69, 72, 76, 81] }, // Am
@@ -35,6 +49,66 @@
       this.listeners = [];
       this.started = false;
       this.step = 0;
+      this.useFiles = opts.files !== false;
+      this.buf = null;      // decoded AudioBuffers by name, once ready
+      this.loopsOn = false; // loop playback has taken over from live synthesis
+      if (this.useFiles) prefetch();
+    }
+
+    _decode() {
+      const p = prefetch();
+      if (!p || !this.ctx) return;
+      const c = this.ctx;
+      p.then((abs) => Promise.all(abs.map((ab) => new Promise((ok, no) => {
+        const r = c.decodeAudioData(ab.slice(0), ok, no); if (r && r.catch) r.catch(no);
+      })))).then((bufs) => {
+        const b = {}; FILES.forEach((f, i) => { b[f] = bufs[i]; });
+        this.buf = b; this.loopsOn = false;
+      }).catch((e) => { console.warn('music: using live synthesis', e); });
+    }
+
+    // Start the four energy loops in sync, aligned to the step grid at bar `bar` (time t).
+    _startLoops(t, bar) {
+      const c = this.ctx, barLen = this.spb * 4, L = barLen * 8;
+      this.loopGains = []; this.loopLevel = [0, 0, 0, 0]; this.loopSrcs = [];
+      for (let E = 0; E < 4; E++) {
+        const src = c.createBufferSource(); src.buffer = this.buf['loop' + E];
+        src.loop = true; src.loopStart = 0; src.loopEnd = Math.min(L, src.buffer.duration);
+        const g = c.createGain(); g.gain.value = 0;
+        src.connect(g); g.connect(this.bus);
+        src.start(t, ((bar % 8) * barLen) % src.loopEnd);
+        this.loopGains.push(g); this.loopSrcs.push(src);
+      }
+      this.loopsOn = true;
+    }
+
+    _loopStep(step, t) {
+      const s = step % 16, bar = Math.floor(step / 16);
+      // reverb/echo are baked into the files: once the live tails have died out, switch them off
+      // (a delay feedback loop keeps the audio thread busy forever otherwise)
+      if (step === this.handoff + 64 && !this.fxOff) {
+        this.fxOff = true;
+        for (const n of [this.verbIn, this.verb, this.dlyIn, this.dly]) { try { n.disconnect(); } catch (e) { /* */ } }
+      }
+      if (s === 0) {
+        this.energy = this.pending;
+        for (let E = 0; E < 4; E++) {
+          const want = E === this.energy ? FILE_GAIN : 0;
+          if (want === this.loopLevel[E]) continue;
+          const g = this.loopGains[E].gain;
+          g.cancelScheduledValues(t); g.setValueAtTime(this.loopLevel[E], t); g.linearRampToValueAtTime(want, t + 0.04);
+          this.loopLevel[E] = want;
+        }
+      }
+      if (s % 4 === 0) this.queue.push({ t, beat: s / 4, bar, strong: s === 0, energy: this.energy });
+    }
+
+    _fx(name, t) {
+      if (!this.buf || !this.buf[name]) return false;
+      const src = this.ctx.createBufferSource(); src.buffer = this.buf[name];
+      const g = this.ctx.createGain(); g.gain.value = FILE_GAIN;
+      src.connect(g); g.connect(this.master); src.start(t);
+      return true;
     }
 
     get spb() { return 60 / this.bpm; }
@@ -50,6 +124,7 @@
       try { this.ctx = AC ? new AC() : null; } catch (e) { this.ctx = null; }
       if (!this.ctx) return this._fallbackClock();
       this._setup();
+      if (this.useFiles) this._decode();
       this.nextTime = this.ctx.currentTime + 0.1;
       this.rebuilds = 0;
       this._lastCT = -1; this._lastMove = performance.now(); this._lastResume = 0;
@@ -103,6 +178,8 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       try { this.ctx = new AC(); } catch (e) { this.ctx = null; return; }
       this._setup();
+      this.buf = null; this.loopsOn = false; this.fxOff = false;
+      if (this.useFiles) this._decode();
       this.queue = [];
       this.nextTime = this.ctx.currentTime + 0.1;
       this._lastCT = -1; this._lastMove = performance.now();
@@ -184,13 +261,23 @@
       const c = this.ctx;
       if (!c) return;
       const s16 = this.spb / 4;
-      if (this.nextTime < c.currentTime - 0.05) this.nextTime = c.currentTime + 0.05; // recovered from a stall
+      if (this.nextTime < c.currentTime - 0.05) { // recovered from a stall: skip missed steps, stay on the grid
+        const n = Math.ceil((c.currentTime + 0.05 - this.nextTime) / s16);
+        this.nextTime += n * s16; this.step += n;
+      }
+      if (this.buf && !this.loopsOn) { // decoded: hand over to the loops at the next bar line
+        const k = (16 - (this.step % 16)) % 16;
+        this.handoff = this.step + k;
+        try { this._startLoops(this.nextTime + k * s16, this.handoff / 16); } catch (e) { this.buf = null; console.warn('music', e); }
+      }
       // look further ahead when hidden: background timers can be throttled to 1/s
       const ahead = document.hidden ? 1.4 : 0.32;
       while (this.nextTime < c.currentTime + ahead) {
         // one bad note must never freeze the sequencer on the same step
-        try { this._playStep(this.step, this.nextTime, s16); }
-        catch (e) { if (!this._warned) { this._warned = true; console.error('music', e); } }
+        try {
+          if (this.loopsOn && this.step >= this.handoff) this._loopStep(this.step, this.nextTime);
+          else this._playStep(this.step, this.nextTime, s16);
+        } catch (e) { if (!this._warned) { this._warned = true; console.error('music', e); } }
         this.nextTime += s16;
         this.step++;
       }
@@ -367,6 +454,7 @@
     whoosh() {
       if (!this.ctx) return;
       const c = this.ctx, t = c.currentTime + 0.01;
+      if (this._fx('whoosh', t)) return;
       const n = this._noiseSrc(t, 0.7);
       const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4;
       f.frequency.setValueAtTime(350, t); f.frequency.exponentialRampToValueAtTime(5200, t + 0.45);
@@ -382,6 +470,7 @@
       if (!this.ctx) return;
       dur = dur || 2;
       const c = this.ctx, t = c.currentTime + 0.01;
+      if (Math.abs(dur - 2.1) < 0.01 && this._fx('riser', t)) return;
       const n = this._noiseSrc(t, dur + 0.1);
       const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2;
       f.frequency.setValueAtTime(250, t); f.frequency.exponentialRampToValueAtTime(9000, t + dur);
@@ -403,6 +492,7 @@
     impact() {
       if (!this.ctx) return;
       const c = this.ctx, t = c.currentTime + 0.01;
+      if (this._fx('impact', t)) { this._duck(t); return; }
       this._kick(t, 1.2);
       this._crash(t, 0.32);
       const o = c.createOscillator(); o.type = 'sine';
@@ -425,6 +515,7 @@
     sparkle() {
       if (!this.ctx) return;
       const t = this.ctx.currentTime + 0.01;
+      if (this._fx('sparkle', t)) return;
       [88, 91, 95, 100].forEach((m, i) => this._bell(m, t + i * 0.07, 0.03));
     }
 

@@ -30,7 +30,7 @@ from aqt.webview import AnkiWebView
 from . import stats
 
 ADDON = mw.addonManager.addonFromModule(__name__)
-mw.addonManager.setWebExports(__name__, r"web/.*\.(css|js|woff2|png|svg)$")
+mw.addonManager.setWebExports(__name__, r"web/.*\.(css|js|woff2|png|svg|ogg)$")
 WEB = f"/_addons/{ADDON}/web"
 MSG = "ankiwrapped:"  # messages from the deck browser banner
 UI = "aw-ui:"  # messages from the Flashback player
