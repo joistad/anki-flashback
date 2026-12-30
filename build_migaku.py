@@ -85,6 +85,8 @@ def userscript() -> None:
         "// @match        https://study.migaku.com/*",
         "// @run-at       document-idle",
         "// @grant        none",
+        "// @downloadURL  https://github.com/joistad/anki-flashback/releases/latest/download/Flashback-Migaku.user.js",
+        "// @updateURL    https://github.com/joistad/anki-flashback/releases/latest/download/Flashback-Migaku.user.js",
         "// ==/UserScript==",
         "(function () {",
         "'use strict';",
