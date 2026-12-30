@@ -7,6 +7,24 @@
   const SET = D.settings || {};
   // Anki injects pycmd via its web channel, which may arrive after this script runs
   const IN_ANKI = !!SET.inAnki;
+  // Hosted players (Anki dialog, Migaku overlay) get a Close control. Defaults keep the Anki copy.
+  const HOSTED = IN_ANKI || !!SET.overlay;
+  const COPY = Object.assign({
+    yearIn: 'Your year in Anki',
+    personalityLead: 'Your Anki personality is…',
+    shareKicker: 'MY YEAR IN ANKI',
+    sharePersonality: 'MY ANKI PERSONALITY',
+    shareFooter: 'Flashback ✦ for Anki',
+    failVerb: 'Again',
+    failStamp: 'AGAIN',
+    decksTitle: 'Your top decks',
+    decksOne: 'Ride or die',
+    topDeck: 'Top deck',
+    unbreakable: 'Rain, holidays, bad days: none of it mattered. You opened Anki anyway, and your calendar shows it.',
+    explorer: 'One subject was never going to be enough. You spread yourself across a whole map of decks.',
+    explorerTrait: 'active decks',
+    close: 'Close',
+  }, D.copy || {});
   const py = (m) => {
     if (!IN_ANKI) return;
     const send = (tries) => {
@@ -77,7 +95,7 @@
     const st = D.streak || {};
     const A = {
       unbreakable: { n: 'IV', emo: '🛡️', title: 'The Unbreakable', pal: ['#22d3ee', '#6366f1', '#c7d2fe'],
-        desc: 'Rain, holidays, bad days: none of it mattered. You opened Anki anyway, and your calendar shows it.',
+        desc: COPY.unbreakable,
         traits: [`${pct(cons)}% of days`, `${st.longest || 0}-day streak`, `${fmt(T.avgPerDay)} a day`],
         score: cons >= 0.8 ? 0.7 + (cons - 0.8) * 2 : 0 },
       night: { n: 'XVIII', emo: '🦉', title: 'The Night Owl', pal: ['#312e81', '#7c3aed', '#f0abfc'],
@@ -105,8 +123,8 @@
         traits: [`${fmt(D.busiest.count)} in one day`, `${fmt1(busyMult)}× a normal day`, `${fmt(reviews)} reviews`],
         score: busyMult >= 4 && cons < 0.6 ? 0.65 + Math.min(0.4, busyMult / 20) : 0 },
       explorer: { n: 'X', emo: '🧭', title: 'The Explorer', pal: ['#06b6d4', '#84cc16', '#fde68a'],
-        desc: 'One subject was never going to be enough. You spread yourself across a whole map of decks.',
-        traits: [`${T.decksActive} active decks`, `${fmt(T.uniqueCards)} cards seen`, `${fmt(reviews)} reviews`],
+        desc: COPY.explorer,
+        traits: [`${T.decksActive} ${COPY.explorerTrait}`, `${fmt(T.uniqueCards)} cards seen`, `${fmt(reviews)} reviews`],
         score: T.decksActive >= 6 ? 0.55 + T.decksActive / 40 : 0 },
       marathon: { n: 'VII', emo: '🏃', title: 'The Marathoner', pal: ['#ec4899', '#8b5cf6', '#fcd34d'],
         desc: 'Tens of thousands of reviews. This was never a sprint, and you never stopped running.',
@@ -317,7 +335,8 @@
     if (!info) { el.style.background = 'linear-gradient(135deg,var(--c1),var(--c2))'; return; }
     el.innerHTML = `<div class="scaler" style="width:${W}px;height:${H}px;transform:scale(${s})"><div class="host"></div></div><div class="gloss"></div>${el.dataset.deck ? `<div class="deckname">${esc(deckParts(info.deck).leaf)}</div>` : ''}`;
     const root = el.querySelector('.host').attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>${CARD_BASE_CSS}</style><style>${info.css || ''}</style><div class="aw-body card card${(info.ord || 0) + 1}"><div id="qa"></div></div>`;
+    const wallCss = String(el.dataset.shot || '').indexOf('wall:') === 0 ? '.mgk-card{padding-bottom:96px}.mgk-word{font-size:30px}.mgk-sent{font-size:20px;line-height:1.35;-webkit-line-clamp:2}.mgk-read{font-size:16px}.mgk-img{max-height:72px}' : '';
+    root.innerHTML = `<style>${CARD_BASE_CSS}</style><style>${info.css || ''}</style><style>${wallCss}</style><div class="aw-body card card${(info.ord || 0) + 1}"><div id="qa"></div></div>`;
     root.getElementById('qa').appendChild(sanitize(info.html));
   }
 
@@ -333,7 +352,8 @@
   }
 
   function heroScale(W, H, fw, fh) {
-    return clamp(Math.min((innerWidth * fw) / W, (innerHeight * fh) / H), 0.42, 0.95);
+    const maxH = innerHeight * 0.6;
+    return clamp(Math.min((innerWidth * fw) / W, maxH / H, (innerHeight * fh) / H), 0.28, 1);
   }
 
   // ------------------------------------------------------------------ helpers for slides
@@ -341,13 +361,17 @@
     el.querySelectorAll('[data-count]').forEach((n) => {
       const to = +n.dataset.count, dur = +(n.dataset.dur || 1800), delay = +(n.dataset.delay || 0), dec = +(n.dataset.dec || 0);
       const out = (v) => (dec ? v.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : fmt(v));
+      if (document.body.classList.contains('lite')) {
+        n.textContent = out(to);
+        return;
+      }
       n.textContent = out(0);
       later(() => {
         const t0 = performance.now();
         const tick = (t) => {
           const p = Math.min(1, (t - t0) / dur);
           const e = p >= 1 ? 1 : 1 - Math.pow(2, -10 * p);
-          n.textContent = out(to * e);
+          n.textContent = p >= 1 ? out(to) : out(to * e);
           if (p < 1 && n.isConnected) requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -384,7 +408,7 @@
     const r = Math.max(1.5, cell * 0.2);
     function frame(now) {
       if (!cv.isConnected) return;
-      const t = (now - t0) / 1000;
+      const t = document.body.classList.contains('lite') ? 4 : (now - t0) / 1000;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
       const glow = t > 2.9 ? 0.5 + 0.5 * Math.sin((t - 2.9) * 4) : -1;
@@ -435,7 +459,7 @@
       html: () => {
         const n = Math.min(5, wallCards.length);
         const angles = n === 5 ? [-26, -13, 0, 13, 26] : n === 4 ? [-20, -7, 7, 20] : n === 3 ? [-14, 0, 14] : n === 2 ? [-8, 8] : [0];
-        const s = clamp(innerHeight / 1500, 0.3, 0.5);
+        const s = clamp(innerHeight / 1800, 0.24, 0.42);
         let fan = '';
         for (let i = 0; i < Math.max(1, n); i++) {
           const a = angles[i] || 0;
@@ -443,7 +467,7 @@
         }
         return `
           <div class="fan">${fan}</div>
-          <div class="eyebrow in" style="--d:.35s">Your year in Anki</div>
+          <div class="eyebrow in" style="--d:.35s">${esc(COPY.yearIn)}</div>
           <div class="logo"><span class="in" style="--d:.5s">FLASH</span><span class="in grad" style="--d:.65s">BACK</span></div>
           <div class="yearbig zoom" style="--d:.95s">${YEAR}</div>
           <div class="lead in" style="--d:1.2s;margin-top:10px">${rangeLabel}</div>
@@ -574,8 +598,8 @@
           const px = (b.idx / Math.max(1, n - 1)) * Wd, pyy = Hd - (b.count / max) * (Hd - 8);
           return `
             <div class="eyebrow in" style="--d:.1s">Your biggest day of the year</div>
-            <div class="mega slam" style="--d:.3s;font-size:clamp(46px,10vw,150px)"><span class="beat grad">${dayMonth(b.date)}</span></div>
-            <div class="lead in" style="--d:1.1s;margin-top:10px">A ${weekdayOf(b.date)}. You did <b>${cnt(b.count, 1100, 1500)} reviews</b>, ${fmt1(mult)}× your usual study day. ${quip}</div>
+            <div class="mega zoom date" style="--d:.3s;font-size:clamp(46px,10vw,150px)"><span class="beat grad">${dayMonth(b.date)}</span></div>
+            <div class="lead in" style="--d:1.1s;margin-top:28px">A ${weekdayOf(b.date)}. You did <b>${cnt(b.count, 1100, 1500)} reviews</b>, ${fmt1(mult)}× your usual study day. ${quip}</div>
             <svg class="spark" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none">
               <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--c2)" stop-opacity=".55"/><stop offset="1" stop-color="var(--c2)" stop-opacity="0"/></linearGradient></defs>
               <path class="area" d="${path}L${Wd},${Hd}L0,${Hd}Z" fill="url(#sg)"/>
@@ -646,17 +670,45 @@
           const rows = top.map((d, i) => {
             const p = deckParts(d.name);
             const delay = (0.7 + (N - 1 - i) * 0.5).toFixed(2);
-            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track"><div class="fill" style="--w:${Math.max(14, (d.reviews / max) * 100)}%"></div>
-              <div class="lbl"><b>${i === 0 ? '<span class="crown">👑</span>' : ''}${esc(p.leaf)}</b><small>${p.parent ? esc(p.parent) + ' · ' : ''}${fmt1(d.seconds / 3600)} h</small></div><div class="num">${fmt(d.reviews)}</div></div></div>`;
+            const width = Math.max(14, (d.reviews / max) * 100);
+            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track" style="--w:${width}%"><div class="fill" style="--w:${width}%"></div>
+              <div class="lbl"><b>${i === 0 ? '<span class="crown">👑</span>' : ''}${esc(p.leaf)}</b><small>${p.parent ? esc(p.parent) + ' · ' : ''}${d.seconds ? fmt1(d.seconds / 3600) + ' h' : ''}</small></div><div class="num">${fmt(d.reviews)}</div></div></div>`;
           }).join('');
           const share = top[0].reviews / Math.max(1, reviews);
           return `
             <div class="eyebrow in" style="--d:.1s">Where your time went</div>
-            <div class="h1 in" style="--d:.25s">${N === 1 ? 'Ride or die' : 'Your top decks'}</div>
+            <div class="h1 in" style="--d:.25s">${N === 1 ? esc(COPY.decksOne) : esc(COPY.decksTitle)}</div>
             <div class="race">${rows}</div>
             <div class="lead in" style="--d:${(0.9 + N * 0.5).toFixed(2)}s;margin-top:20px;font-size:15px"><b>${esc(deckParts(top[0].name).leaf)}</b> got <b>${pct(share)}%</b> of your attention this year.</div>`;
         },
         enter: () => later(() => music.sparkle(), (0.9 + Math.min(5, decks.length) * 0.5) * 1000),
+      });
+    }
+
+    // ---- languages (Migaku and any source that studies more than one)
+    const langs = D.languages || [];
+    if (langs.length > 1) {
+      const topL = langs.slice(0, 5);
+      S.push({
+        id: 'langs', theme: TH.decks, energy: 2, dur: 10,
+        html: () => {
+          const max = topL[0].reviews;
+          const N = topL.length;
+          const rows = topL.map((d, i) => {
+            const delay = (0.7 + (N - 1 - i) * 0.5).toFixed(2);
+            const width = Math.max(14, (d.reviews / max) * 100);
+            const inside = width >= 72;
+            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track${inside ? ' inbar' : ''}" style="--w:${width}%"><div class="fill" style="--w:${width}%"></div>
+              <div class="lbl"><b>${i === 0 ? '<span class="crown">👑</span>' : ''}${esc(d.name)}</b><small>${d.seconds ? fmt1(d.seconds / 3600) + ' h' : ''}</small></div><div class="num${inside ? ' inbar' : ''}">${fmt(d.reviews)}</div></div></div>`;
+          }).join('');
+          const share = topL[0].reviews / Math.max(1, reviews);
+          return `
+            <div class="eyebrow in" style="--d:.1s">Across your languages</div>
+            <div class="h1 in" style="--d:.25s">${N === 1 ? 'One language' : 'Your top languages'}</div>
+            <div class="race">${rows}</div>
+            <div class="lead in" style="--d:${(0.9 + N * 0.5).toFixed(2)}s;margin-top:20px;font-size:15px"><b>${esc(topL[0].name)}</b> got <b>${pct(share)}%</b> of your reviews this year.</div>`;
+        },
+        enter: () => later(() => music.sparkle(), (0.9 + Math.min(5, langs.length) * 0.5) * 1000),
       });
     }
 
@@ -691,7 +743,7 @@
         id: 'fresh', theme: TH.fresh, energy: 1, dur: f ? 10.5 : 7,
         html: () => {
           const W = 460, H = 310, s = heroScale(W, H, 0.4, 0.5);
-          return `<div class="split">
+          return `<div class="split${f ? '' : ' solo'}">
             <div class="txt">
               <div class="eyebrow in" style="--d:.1s">Fresh faces</div>
               <div class="mega zoom" style="--d:.3s;font-size:clamp(56px,10vw,150px)"><span class="beat grad">${cnt(T.newCards, 300, 2000)}</span></div>
@@ -711,21 +763,23 @@
         id: 'wall', theme: TH.wall, energy: 3, dur: 11, raw: true,
         html: () => {
           // fewer, larger snapshots: each one costs compositing time on machines without a GPU
-          const s = clamp(innerHeight / 1900, 0.38, 0.55);
-          const ncol = clamp(Math.round(innerWidth / 330), 3, 5);
-          const per = 4;
+          const s = clamp(innerHeight / 1500, 0.46, 0.58);
+          const lite = document.body.classList.contains('lite') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+          const ncol = lite ? clamp(Math.round(innerWidth / 240), 4, 6) : clamp(Math.round(innerWidth / 280), 4, 5);
+          const per = lite && innerHeight < 700 ? 2 : 3;
+          const wallScale = lite ? Math.min(s, 0.42) : s;
           let cols = '', k = 0;
           for (let c = 0; c < ncol; c++) {
             let items = '';
             const list = [];
             for (let i = 0; i < per; i++) list.push(k++ % wallCards.length);
-            for (const idx of list.concat(list)) items += `<div class="shot" data-shot="wall:${idx}" data-deck="1" data-w="420" data-h="290" data-s="${s}"></div>`;
-            cols += `<div class="col ${c % 2 ? 'down' : ''}" style="--t:${30 + (c % 3) * 9}s">${items}</div>`;
+            for (const idx of (lite ? list : list.concat(list))) items += `<div class="shot" data-shot="wall:${idx}" data-deck="1" data-w="420" data-h="290" data-s="${wallScale}"></div>`;
+            cols += `<div class="col ${c % 2 ? 'down' : ''}" style="--t:${30 + (c % 3) * 9}s${lite ? ';animation:none' : ''}">${items}</div>`;
           }
           return `<div class="wall">${cols}</div><div class="wallfade"></div>
             <div class="wallmsg wrap">
               <div class="eyebrow in" style="--d:.8s">Your cards</div>
-              <div class="mega zoom" style="--d:1.1s;font-size:clamp(56px,11vw,160px)"><span class="beat grad">${cnt(T.uniqueCards, 1100, 2000)}</span></div>
+              <div class="mega zoom" style="--d:1.1s"><span class="beat grad">${cnt(T.uniqueCards, 1100, 2000)}</span></div>
               <div class="h2 in" style="--d:1.6s">different cards crossed your screen.</div>
               <div class="lead in" style="--d:2.2s">Here are a few of them, straight from your collection.</div>
             </div>`;
@@ -740,21 +794,23 @@
       S.push({
         id: 'nemesis', theme: TH.nemesis, energy: 1, dur: 10.5,
         html: () => {
-          const W = 460, H = 310, s = heroScale(W, H, 0.4, 0.52);
+          const W = 644, H = 434, s = heroScale(W, H, 0.42, 0.58);
           return `<div class="split">
             <div class="txt">
               <div class="eyebrow in" style="--d:.1s">Every hero needs a nemesis</div>
               <div class="h1 in" style="--d:.35s">Meet yours.</div>
-              <div class="lead in" style="--d:2.3s;margin:10px 0 16px">You pressed <b>Again</b> on this card <b>${n.again} times</b> in ${YEAR}. ${quip}</div>
+              <div class="lead in" style="--d:2.3s;margin:10px 0 16px">You pressed <b>${esc(COPY.failVerb)}</b> on this card <b>${n.again} times</b> in ${YEAR}. ${quip}</div>
               <span class="pill in" style="--d:2.6s">${esc(deckParts(n.deck).leaf)}</span>
             </div>
             <div class="hero-card pop" style="--d:.7s"><div class="halo" style="background:radial-gradient(closest-side,rgba(255,30,60,.7),transparent)"></div>
               <div class="flipper"><div class="shot" data-shot="nemesis:q" data-w="${W}" data-h="${H}" data-s="${s}"></div></div>
-              <div class="stamp">AGAIN ×${n.again}</div></div>
+              <div class="stamp">${esc(COPY.failStamp)} ×${n.again}</div></div>
           </div>`;
         },
         enter: (el) => {
-          later(() => { el.querySelector('.stamp').classList.add('go'); }, 1500);
+          const stamp = el.querySelector('.stamp');
+          if (document.body.classList.contains('lite')) stamp.classList.add('go');
+          else later(() => { stamp.classList.add('go'); }, 1500);
           later(() => { music.impact(); music.setEnergy(2); el.querySelector('.hero-card').classList.add('shake'); BG.ring(); }, 1900);
           later(() => flipShot(el.querySelector('.shot'), 'a'), 5600);
         },
@@ -768,7 +824,7 @@
       S.push({
         id: 'glowup', theme: TH.glow, energy: 2, dur: 10,
         html: () => {
-          const W = 460, H = 310, s = heroScale(W, H, 0.38, 0.5);
+          const W = 644, H = 434, s = heroScale(W, H, 0.42, 0.58);
           let sp = '';
           for (let i = 0; i < 14; i++) sp += `<i style="left:${(Math.random() * 110 - 5).toFixed(0)}%;top:${(Math.random() * 110 - 5).toFixed(0)}%;--d:${(Math.random() * 1.6).toFixed(2)}s"></i>`;
           return `<div class="split">
@@ -776,9 +832,9 @@
             <div class="txt">
               <div class="eyebrow in" style="--d:.1s">The glow-up</div>
               <div class="h1 in" style="--d:.3s">From nemesis to <span class="grad">no problem.</span></div>
-              <div class="lead in" style="--d:1s;margin:10px 0 0">This one made you press Again <b>${g.again} times</b> this year. Now you know it so well it’s on a <b>${iv}</b> interval.</div>
+              <div class="lead in" style="--d:1s;margin:10px 0 0">This one made you press ${esc(COPY.failVerb)} <b>${g.again} times</b> this year. Now you know it so well it’s on a <b>${iv}</b> interval.</div>
               <div class="glowrow" style="justify-content:flex-start">
-                <div class="chip pop" style="--d:2s"><span class="v" style="color:#ff6b81">×${g.again}</span><span class="k">Again</span></div>
+                <div class="chip pop" style="--d:2s"><span class="v" style="color:#ff6b81">×${g.again}</span><span class="k">${esc(COPY.failVerb)}</span></div>
                 <div class="arrow pop" style="--d:2.4s">→</div>
                 <div class="chip hot pop" style="--d:2.8s"><span class="v">${g.ivl} days</span><span class="k">current interval</span></div>
               </div>
@@ -790,9 +846,9 @@
 
     // ---- accuracy
     {
-      const B = D.buttons, tb = sum(B) || 1;
-      const names = ['Again', 'Hard', 'Good', 'Easy'];
-      const colors = ['#ff4d6d', '#ffb347', '#3ddc97', '#4cc9f0'];
+      const B = D.buttons || [], tb = sum(B) || 1;
+      const names = D.buttonNames || ['Again', 'Hard', 'Good', 'Easy'];
+      const colors = D.buttonColors || ['#ff4d6d', '#ffb347', '#3ddc97', '#4cc9f0'];
       const top = B.indexOf(Math.max(...B));
       const r = recall;
       const quip = r >= 0.92 ? 'Sharp as a tack.' : r >= 0.84 ? 'Right in the sweet spot for long-term memory.' : r >= 0.72 ? 'Pushing your limits. That’s where learning happens.' : 'Brave, ambitious, a little bit chaotic. We love it.';
@@ -800,14 +856,14 @@
         id: 'acc', theme: TH.acc, energy: 2, dur: 10,
         html: () => {
           const R = 150, len = Math.PI * R, f = clamp(r, 0, 1);
-          const order = [0, 1, 2, 3].sort((a, b) => B[b] - B[a]);
-          const spots = [[46, 52], [82, 24], [80, 78], [16, 20]];
+          const order = names.map((_, k) => k).filter((k) => k < B.length).sort((a, b) => B[b] - B[a]);
+          const spots = order.length <= 2 ? [[34, 50], [74, 50]] : order.length === 3 ? [[30, 56], [78, 24], [80, 80]] : [[46, 52], [82, 24], [80, 78], [16, 20]];
           const box = Math.min(innerHeight * 0.42, 340);
           const bub = order.map((k, i) => {
             const share = B[k] / tb;
-            const d = Math.max(64, Math.sqrt(share) * box * 0.82);
-            const [x, y] = spots[i];
-            return `<div class="bub" style="--d:${(1.4 + i * 0.25).toFixed(2)}s;width:${d}px;height:${d}px;left:calc(${x}% - ${d / 2}px);top:calc(${y}% - ${d / 2}px);background:radial-gradient(circle at 35% 30%,#fff8,${colors[k]} 45%,${colors[k]});color:${k === 0 ? '#fff' : '#0b1020'}"><div><b>${pct(share)}%</b><small>${names[k]}</small></div></div>`;
+            const d = Math.max(58, Math.min(box * 0.58, Math.sqrt(share) * box * 0.72));
+            const [x, y] = spots[i] || [50, 50];
+            return `<div class="bub" style="--d:${(1.4 + i * 0.25).toFixed(2)}s;width:${d}px;height:${d}px;left:calc(${x}% - ${d / 2}px);top:calc(${y}% - ${d / 2}px);background:radial-gradient(circle at 35% 30%,#fff8,${colors[k] || '#fff'} 45%,${colors[k] || '#fff'});color:${k === 0 ? '#fff' : '#0b1020'}"><div><b>${pct(share)}%</b><small>${esc(names[k] || '')}</small></div></div>`;
           }).join('');
           return `
             <div class="eyebrow in" style="--d:.1s">Recall</div>
@@ -830,7 +886,7 @@
       html: () => `
         <div class="phase1">
           <div class="eyebrow in" style="--d:.1s">Based on everything you did in ${YEAR}…</div>
-          <div class="h1 blur" style="--d:.5s">Your Anki personality is…</div>
+          <div class="h1 blur" style="--d:.5s">${esc(COPY.personalityLead)}</div>
         </div>
         <div class="phase2">
           <div class="tarot-wrap"><div class="rays"></div><div class="tarot"><div class="tarot-in">
@@ -842,13 +898,17 @@
           </div></div></div>
         </div>`,
       enter: (el) => {
-        later(() => music.riser(2.1), 250);
-        later(() => {
+        const reveal = () => {
           el.querySelector('.wrap').classList.add('reveal');
           setTheme(ARCH.pal);
           music.impact(); music.setEnergy(3);
           FX.pop(); FX.burst(innerWidth / 2, innerHeight / 2, 120); BG.ring();
-        }, 2400);
+        };
+        if (document.body.classList.contains('lite')) reveal();
+        else {
+          later(() => music.riser(2.1), 250);
+          later(reveal, 2400);
+        }
       },
     });
 
@@ -866,13 +926,13 @@
             <div class="tile" style="--d:.6s"><div class="k">New cards</div><div class="v">${fmt(T.newCards)}</div><div class="s">${fmt(T.uniqueCards)} cards seen</div></div>
             <div class="tile" style="--d:.7s"><div class="k">Recall</div><div class="v">${pct(recall)}%</div><div class="s">of reviews passed</div></div>
             <div class="tile" style="--d:.8s"><div class="k">Peak hour</div><div class="v">${hh(PERSONA.peakHour)}:00</div><div class="s">${PERSONA.emoji} ${PERSONA.name}</div></div>
-            <div class="tile wide" style="--d:.9s"><div class="k">Top deck</div><div class="v">${td ? esc(td.leaf) : '—'}</div><div class="s">${decks[0] ? `${fmt(decks[0].reviews)} reviews` : ''}</div></div>
+            <div class="tile wide" style="--d:.9s"><div class="k">${esc(COPY.topDeck)}</div><div class="v">${td ? esc(td.leaf) : '—'}</div><div class="s">${decks[0] ? `${fmt(decks[0].reviews)} reviews` : ''}</div></div>
             <div class="tile wide" style="--d:1s"><div class="k">Personality</div><div class="v">${ARCH.emo} ${ARCH.title}</div><div class="s">Biggest day: ${D.busiest ? `${dayMonth(D.busiest.date)}, ${fmt(D.busiest.count)} reviews` : ''}</div></div>
           </div>
           <div class="actions in" style="--d:1.3s">
             <button class="act primary" data-act="save">⬇&nbsp; Save as image</button>
             <button class="act" data-act="replay">↺&nbsp; Replay</button>
-            <button class="act" data-act="close">${IN_ANKI ? 'Close' : 'Back to start'}</button>
+            <button class="act" data-act="close">${HOSTED ? esc(COPY.close) : 'Back to start'}</button>
           </div>
           ${SET.kofi ? `<div class="in" style="--d:1.8s;margin-top:14px"><button class="kofi" data-act="kofi">☕ Enjoyed this? Buy me a coffee</button></div>` : ''}`;
       },
@@ -913,7 +973,7 @@
     const fit = (txt, weight, fam, maxW, size) => { do { c.font = `${weight} ${size}px ${fam}`; size -= 2; } while (c.measureText(txt).width > maxW && size > 20); };
     c.fillStyle = '#fff';
     c.font = '700 30px "AW Text"'; c.globalAlpha = 0.75;
-    c.fillText('MY YEAR IN ANKI', L, 150); c.globalAlpha = 1;
+    c.fillText(COPY.shareKicker, L, 150); c.globalAlpha = 1;
     fit('FLASH', 900, '"AW Display"', W - 2 * L, 170);
     c.fillText('FLASH', L, 310);
     const g2 = c.createLinearGradient(L, 0, W - L, 0);
@@ -931,7 +991,7 @@
       ['Longest streak', `${fmt(st.longest || 0)} days`],
       ['New cards', fmt(T.newCards)],
       ['Recall', `${pct(recall)}%`],
-      ['Top deck', decks[0] ? deckParts(decks[0].name).leaf : '—'],
+      [COPY.topDeck, decks[0] ? deckParts(decks[0].name).leaf : '—'],
       ['Biggest day', D.busiest ? `${dayMonth(D.busiest.date)} · ${fmt(D.busiest.count)}` : '—'],
     ];
     let y = 740;
@@ -955,20 +1015,21 @@
       c.fillStyle = gg;
       c.beginPath(); if (c.roundRect) c.roundRect(bx, by, bw, bh, 36); else c.rect(bx, by, bw, bh); c.fill();
       c.fillStyle = '#fff'; c.font = '700 28px "AW Text"'; c.globalAlpha = 0.85;
-      c.fillText('MY ANKI PERSONALITY', bx + 50, by + 80); c.globalAlpha = 1;
+      c.fillText(COPY.sharePersonality, bx + 50, by + 80); c.globalAlpha = 1;
       fit(ARCH.title, 900, '"AW Display"', bw - 230, 64);
       c.fillText(ARCH.title, bx + 50, by + 170);
       c.font = '110px sans-serif'; c.textAlign = 'right';
       c.fillText(ARCH.emo, bx + bw - 40, by + 190); c.textAlign = 'left';
     }
     c.fillStyle = 'rgba(255,255,255,.55)'; c.font = '500 26px "AW Text"';
-    c.fillText('Flashback ✦ for Anki', L, H - 56);
+    c.fillText(COPY.shareFooter, L, H - 56);
     return cv.toDataURL('image/png');
   }
 
   // ------------------------------------------------------------------ engine
   let SLIDES = [];
   let cur = -1, elapsed = 0, paused = false, started = false, lastT = performance.now();
+  let slideStarted = performance.now(), pausedAccum = 0, pauseStarted = 0;
   let timers = [], beatEls = [];
   function later(fn, ms) { const id = setTimeout(fn, ms); timers.push(id); return id; }
 
@@ -984,8 +1045,15 @@
     timers.forEach(clearTimeout); timers = [];
     FX.stop();
     const old = stage.querySelector('.slide:not(.leaving)');
-    if (old) { old.classList.add('leaving'); setTimeout(() => old.remove(), 600); }
+    if (old) {
+      old.classList.add('leaving');
+      if (document.body.classList.contains('lite')) old.remove();
+      else setTimeout(() => old.remove(), 600);
+    }
     cur = i; elapsed = 0;
+    slideStarted = performance.now();
+    pausedAccum = 0;
+    pauseStarted = paused ? slideStarted : 0;
     const S = SLIDES[i];
     setTheme(S.theme);
     music.setEnergy(S.energy == null ? 1 : S.energy);
@@ -1015,7 +1083,10 @@
   const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3.5 1.8v10.4a.8.8 0 0 0 1.2.7l8.2-5.2a.8.8 0 0 0 0-1.4L4.7 1.1a.8.8 0 0 0-1.2.7z" fill="currentColor"/></svg>';
   let pauseBtn;
   function setPaused(p) {
+    if (p && !paused) pauseStarted = performance.now();
+    if (!p && paused && pauseStarted) pausedAccum += performance.now() - pauseStarted;
     paused = p;
+    if (!p) pauseStarted = 0;
     document.body.classList.toggle('paused', p);
     if (pauseBtn) { pauseBtn.innerHTML = p ? ICON_PLAY : ICON_PAUSE; pauseBtn.title = p ? 'Play (Space)' : 'Pause (Space)'; }
   }
@@ -1031,6 +1102,7 @@
   }
   function close() {
     if (IN_ANKI) { stop(); py('aw-ui:close'); return; }
+    if (SET.overlay) { stop(); try { window.parent.postMessage({ type: 'aw-close' }, '*'); } catch (e) { /* */ } return; }
     started = false; go(0);
   }
   async function save() {
@@ -1055,7 +1127,7 @@
 
   // segment progress
   let segs = [];
-  const LABELS = { reviews: 'Reviews', time: 'Time', calendar: 'Calendar', streak: 'Streak', busiest: 'Biggest day', clock: 'Your hours', decks: 'Top decks', months: 'Months', fresh: 'New cards', wall: 'Your cards', nemesis: 'Nemesis', glowup: 'Glow-up', acc: 'Recall', arch: 'Personality', summary: 'Summary' };
+  const LABELS = { reviews: 'Reviews', time: 'Time', calendar: 'Calendar', streak: 'Streak', busiest: 'Biggest day', clock: 'Your hours', decks: 'Top decks', langs: 'Languages', months: 'Months', fresh: 'New cards', wall: 'Your cards', nemesis: 'Nemesis', glowup: 'Glow-up', acc: 'Recall', arch: 'Personality', summary: 'Summary' };
   function buildProgress() {
     progress.innerHTML = '';
     segs = SLIDES.slice(1).map((S, k) => {
@@ -1092,13 +1164,16 @@
     if (started && !paused && cur > 0) {
       const S = SLIDES[cur];
       if (S.dur) {
-        elapsed += dt;
+        // Real elapsed time, so a slow frame cannot stretch the slide.
+        elapsed = Math.max(0, (performance.now() - slideStarted - pausedAccum) / 1000);
         if (elapsed >= S.dur && cur < SLIDES.length - 1) go(cur + 1);
       }
     }
     drawProgress();
-    BG.draw(t / 1000, dt);
-    FX.draw(dt);
+    if (!document.body.classList.contains('lite')) {
+      BG.draw(t / 1000, dt);
+      FX.draw(dt);
+    }
     if (beatEls.length) {
       const sc = 1 + BG.pulse * 0.035;
       for (const b of beatEls) b.style.transform = `scale(${sc.toFixed(4)})`;
@@ -1129,7 +1204,7 @@
     else if (k === ' ') { e.preventDefault(); if (!started) start(); else setPaused(!paused); }
     else if (k === 'm' || k === 'M') toggleMute();
     else if (k === 'f' || k === 'F') fullscreen();
-    else if (k === 'Escape' && IN_ANKI) close();
+    else if (k === 'Escape' && HOSTED) close();
   }
 
   let muteBtn;
@@ -1142,8 +1217,19 @@
     fsBtn.onclick = (e) => { e.stopPropagation(); fullscreen(); };
     pauseBtn = Object.assign(document.createElement('button'), { className: 'btn-ic pausebtn', title: 'Pause (Space)', innerHTML: ICON_PAUSE });
     pauseBtn.onclick = (e) => { e.stopPropagation(); if (!started) start(); else setPaused(!paused); };
-    controls.append(pauseBtn, muteBtn, fsBtn);
-    if (IN_ANKI) {
+    const liteBtn = Object.assign(document.createElement('button'), { className: 'btn-ic', id: 'litebtn', title: 'Lite mode', textContent: 'L' });
+    liteBtn.onclick = (e) => {
+      e.stopPropagation();
+      const on = !document.body.classList.contains('lite');
+      try { localStorage.setItem('flashback-lite', on ? 'on' : 'off'); } catch (err) { /* */ }
+      if (on) enableLite();
+      else document.body.classList.remove('lite');
+      liteBtn.classList.toggle('on', document.body.classList.contains('lite'));
+    };
+    controls.append(pauseBtn, muteBtn, fsBtn, liteBtn);
+    const liteFlag = Object.assign(document.createElement('div'), { id: 'liteflag', textContent: 'Lite mode' });
+    root.append(liteFlag);
+    if (HOSTED) {
       const x = Object.assign(document.createElement('button'), { className: 'btn-ic', title: 'Close', textContent: '✕' });
       x.onclick = (e) => { e.stopPropagation(); close(); };
       controls.append(x);
@@ -1161,7 +1247,38 @@
 
     SLIDES = buildSlides();
     buildProgress();
-    const begin = () => { go(0); requestAnimationFrame(frame); };
+    const cores = navigator.hardwareConcurrency || 8;
+    const memory = navigator.deviceMemory || 8;
+    function enableLite() {
+      document.body.classList.add('lite');
+      const btn = document.getElementById('litebtn');
+      if (btn) btn.classList.add('on');
+      document.querySelectorAll('[data-count]').forEach((n) => {
+        const to = +n.dataset.count, dec = +(n.dataset.dec || 0);
+        n.textContent = dec ? to.toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : fmt(to);
+      });
+      document.querySelectorAll('.stamp').forEach((stamp) => stamp.classList.add('go'));
+    }
+    let litePref = '';
+    try { litePref = localStorage.getItem('flashback-lite') || ''; } catch (e) { litePref = ''; }
+    if (litePref === 'on' || (litePref !== 'off' && (cores <= 4 || memory <= 4))) enableLite();
+    const begin = () => { go(0); requestAnimationFrame(frame); watchFps(); };
+    function watchFps() {
+      let n = 0; let t0 = performance.now();
+      const tick = (t) => {
+        if (document.body.classList.contains('lite') || litePref === 'off') return;
+        n++;
+        if (t - t0 < 700) requestAnimationFrame(tick);
+        else {
+          if (n / ((t - t0) / 1000) < 30) enableLite();
+          n = 0;
+          t0 = t;
+          requestAnimationFrame(tick);
+        }
+      };
+      requestAnimationFrame(tick);
+    }
+    watchFps();
     if (document.fonts && document.fonts.load) {
       Promise.race([Promise.all(['900 40px "AW Display"', '800 40px "AW Display"', '500 16px "AW Text"', '700 16px "AW Text"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 1200))]).then(begin, begin);
     } else begin();

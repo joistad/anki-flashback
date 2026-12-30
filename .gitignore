@@ -3,3 +3,7 @@ __pycache__/
 meta.json
 *.ankiaddon
 .DS_Store
+dist/
+Flashback-Migaku.zip
+Flashback-Migaku.user.js
+

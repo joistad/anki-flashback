@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flashback</title>
+  <style>
+    body { margin: 0; width: 280px; padding: 16px; font: 14px/1.4 system-ui, sans-serif; background: #120a24; color: #fff; }
+    h1 { font-size: 16px; margin: 0 0 8px; }
+    p { margin: 0 0 12px; opacity: .75; font-size: 12px; }
+    label { display: block; font-size: 12px; opacity: .8; margin-bottom: 4px; }
+    select, button { width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; border: 0; font: inherit; }
+    button { cursor: pointer; font-weight: 700; }
+    .primary { background: #fff; color: #120a24; }
+    .ghost { background: rgba(255,255,255,.1); color: #fff; }
+    #status { min-height: 16px; font-size: 12px; opacity: .8; }
+    .lite { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 12px; opacity: .8; }
+    .lite input { width: auto; margin: 0; }
+  </style>
+</head>
+<body>
+  <h1>Flashback ✦</h1>
+  <p>Plays inside your open study.migaku.com tab. Nothing is uploaded.</p>
+  <label for="year">Year</label>
+  <select id="year"></select>
+  <button class="primary" id="open">Open my Flashback</button>
+  <button class="ghost" id="sample">Play sample data</button>
+  <button class="ghost" id="diagnose">Download diagnostics</button>
+  <label class="lite"><input type="checkbox" id="lite"> Lite mode</label>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

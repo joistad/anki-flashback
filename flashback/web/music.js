@@ -9,7 +9,7 @@
 
   // Pre-rendered soundtrack (rendered offline with this same engine, see render/):
   // live synthesis costs 25-40% of a CPU core, buffer playback ~1%.
-  const BASE = ((document.currentScript && document.currentScript.src) || '').replace(/[^/]*$/, '') + 'audio/';
+  const BASE = (window.AW_ASSET_BASE || ((document.currentScript && document.currentScript.src) || '').replace(/[^/]*$/, '')) + 'audio/';
   const FILES = ['loop0', 'loop1', 'loop2', 'loop3', 'whoosh', 'riser', 'impact', 'sparkle'];
   const FILE_GAIN = 2; // files are stored at half level (pre-compressor peaks exceed full scale)
   let fetched = null; // shared ArrayBuffer fetches, started as soon as the player loads
