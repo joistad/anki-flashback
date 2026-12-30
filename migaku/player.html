@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flashback</title>
+  <link rel="stylesheet" href="web/wrapped.css">
+  <style>
+    html, body { margin: 0; height: 100%; background: #07040f; color: #fff; font-family: system-ui, sans-serif; }
+    #boot { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; }
+    #boot[hidden] { display: none; }
+    #boot p { opacity: .75; max-width: 420px; line-height: 1.45; }
+    #boot .err { color: #ffb4c4; }
+  </style>
+</head>
+<body>
+  <div id="boot"><div><div style="font-weight:800;letter-spacing:.16em">FLASHBACK</div><p id="boot-msg">Rewinding your year…</p></div></div>
+  <div id="aw-root" hidden></div>
+  <script src="src/stats.js"></script>
+  <script src="src/sample.js"></script>
+  <script src="src/db.js"></script>
+  <script src="player.js"></script>
+</body>
+</html>

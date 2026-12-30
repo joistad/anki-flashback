@@ -15,3 +15,8 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
             path = os.path.join(root, f)
             z.write(path, os.path.relpath(path, SRC))
 print("wrote", OUT)
+
+# Migaku Memory extension + userscript (shared player, separate package).
+if os.environ.get("FLASHBACK_SKIP_MIGAKU") != "1":
+    import runpy
+    runpy.run_path(os.path.join(os.path.dirname(__file__), "build_migaku.py"), run_name="__main__")

@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Flashback for Migaku Memory",
+  "version": "1.0.0",
+  "description": "An animated year-in-review of your Migaku Memory study, played inside study.migaku.com. Reads your local data only.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Flashback",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["scripting"],
+  "content_scripts": [
+    {
+      "matches": ["https://study.migaku.com/*"],
+      "js": ["content.js"],
+      "css": ["banner.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "host_permissions": ["https://study.migaku.com/*"],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "player.html",
+        "player.js",
+        "src/*",
+        "vendor/*",
+        "web/*",
+        "web/fonts/*",
+        "web/audio/*"
+      ],
+      "matches": ["https://study.migaku.com/*"]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
