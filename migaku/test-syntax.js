@@ -182,9 +182,10 @@ const mined = S.renderCard({
   { name: 'Translated Sentence', type: 'TEXT' }, { name: 'Definitions', type: 'TEXT' },
 ] });
 check('translated sentence fallback', mined.a.includes('These devices are easy to buy'), mined.a);
-check('no meaning does not repeat the sentence', !S.renderCard({
+const bare = S.renderCard({
   id: '5', primaryField: '设备', secondaryField: '这些设备很好买', fields: '', interval: 1, failCount: 0, reviewCount: 1,
-}, 'Mining', 'zh', null).a.includes('mgk-tr'));
+}, 'Mining', 'zh', null);
+check('no meaning does not repeat the sentence', bare && bare.a.includes('Mining') && bare.a.indexOf('mgk-tr">这些设备') < 0 && bare.q !== bare.a, bare && bare.a);
 check('card text clamps with ellipsis', /mgk-sent\{[^}]*-webkit-line-clamp:3/.test(typed.css) && /text-overflow:ellipsis/.test(typed.css), typed.css);
 check('stored hen2 hao2 marks', S.tonePinyin('hen2 hao2') === 'hén háo', S.tonePinyin('hen2 hao2'));
 
@@ -208,6 +209,13 @@ const encodedCourse = S.renderCard({
 }, 'Mandarin Academy - Level 1', 'zh', { name: 'Course Word', lang: 'es', fields: [{ name: '', type: 'TEXT' }] });
 check('encoded course card keeps plain text', encodedCourse && encodedCourse.q.includes('建议') && encodedCourse.q.includes('我建议你休息') && encodedCourse.q.includes('jiàn yì'), encodedCourse && encodedCourse.q);
 check('encoded course field stays hidden', encodedCourse && !encodedCourse.q.includes(encodedBlob) && !encodedCourse.a.includes(encodedBlob) && !encodedCourse.a.includes('QmFzZTY0'), encodedCourse && encodedCourse.a);
+check('answer side differs without a translation', encodedCourse && encodedCourse.a !== encodedCourse.q && encodedCourse.a.includes('Failed 3×'), encodedCourse && encodedCourse.a);
+const marked = S.renderCard({
+  id: '12', cardTypeId: '4', primaryField: '建议[jian4 yi4;n]',
+  secondaryField: '老师的 <strong>建议</strong> 我们会考虑的。<img src=x onerror=alert(1)>',
+  fields: encodedBlob, words: '建议[jian4 yi4;n]', interval: 8, failCount: 8, reviewCount: 9,
+}, 'Mandarin Academy - Level 1', 'zh', { name: 'Course Word', lang: 'es', fields: [{ name: '', type: 'TEXT' }] });
+check('academy emphasis renders', marked && marked.q.includes('<strong>建议</strong>') && !marked.q.includes('&lt;strong&gt;') && !marked.q.includes('<img') && marked.q.includes('老师的') && !marked.q.includes('的 建议'), marked && marked.q);
 
 if (failed) {
   console.error(failed + ' failed');

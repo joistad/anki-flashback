@@ -335,7 +335,7 @@
     if (!info) { el.style.background = 'linear-gradient(135deg,var(--c1),var(--c2))'; return; }
     el.innerHTML = `<div class="scaler" style="width:${W}px;height:${H}px;transform:scale(${s})"><div class="host"></div></div><div class="gloss"></div>${el.dataset.deck ? `<div class="deckname">${esc(deckParts(info.deck).leaf)}</div>` : ''}`;
     const root = el.querySelector('.host').attachShadow({ mode: 'open' });
-    const wallCss = String(el.dataset.shot || '').indexOf('wall:') === 0 ? '.mgk-word{font-size:40px}.mgk-sent{font-size:26px}.mgk-read{font-size:20px}' : '';
+    const wallCss = String(el.dataset.shot || '').indexOf('wall:') === 0 ? '.mgk-card{padding-bottom:96px}.mgk-word{font-size:30px}.mgk-sent{font-size:20px;line-height:1.35;-webkit-line-clamp:2}.mgk-read{font-size:16px}.mgk-img{max-height:72px}' : '';
     root.innerHTML = `<style>${CARD_BASE_CSS}</style><style>${info.css || ''}</style><style>${wallCss}</style><div class="aw-body card card${(info.ord || 0) + 1}"><div id="qa"></div></div>`;
     root.getElementById('qa').appendChild(sanitize(info.html));
   }
@@ -670,7 +670,8 @@
           const rows = top.map((d, i) => {
             const p = deckParts(d.name);
             const delay = (0.7 + (N - 1 - i) * 0.5).toFixed(2);
-            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track"><div class="fill" style="--w:${Math.max(14, (d.reviews / max) * 100)}%"></div>
+            const width = Math.max(14, (d.reviews / max) * 100);
+            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track" style="--w:${width}%"><div class="fill" style="--w:${width}%"></div>
               <div class="lbl"><b>${i === 0 ? '<span class="crown">👑</span>' : ''}${esc(p.leaf)}</b><small>${p.parent ? esc(p.parent) + ' · ' : ''}${d.seconds ? fmt1(d.seconds / 3600) + ' h' : ''}</small></div><div class="num">${fmt(d.reviews)}</div></div></div>`;
           }).join('');
           const share = top[0].reviews / Math.max(1, reviews);
@@ -697,7 +698,7 @@
             const delay = (0.7 + (N - 1 - i) * 0.5).toFixed(2);
             const width = Math.max(14, (d.reviews / max) * 100);
             const inside = width >= 72;
-            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track${inside ? ' inbar' : ''}"><div class="fill" style="--w:${width}%"></div>
+            return `<div class="row ${i === 0 ? 'first' : ''}" style="--d:${delay}s"><div class="rank">${i + 1}</div><div class="track${inside ? ' inbar' : ''}" style="--w:${width}%"><div class="fill" style="--w:${width}%"></div>
               <div class="lbl"><b>${i === 0 ? '<span class="crown">👑</span>' : ''}${esc(d.name)}</b><small>${d.seconds ? fmt1(d.seconds / 3600) + ' h' : ''}</small></div><div class="num${inside ? ' inbar' : ''}">${fmt(d.reviews)}</div></div></div>`;
           }).join('');
           const share = topL[0].reviews / Math.max(1, reviews);
@@ -765,20 +766,20 @@
           const s = clamp(innerHeight / 1500, 0.46, 0.58);
           const lite = document.body.classList.contains('lite') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
           const ncol = lite ? clamp(Math.round(innerWidth / 240), 4, 6) : clamp(Math.round(innerWidth / 280), 4, 5);
-          const per = lite ? 3 : 3;
+          const per = lite && innerHeight < 700 ? 2 : 3;
           const wallScale = lite ? Math.min(s, 0.42) : s;
           let cols = '', k = 0;
           for (let c = 0; c < ncol; c++) {
             let items = '';
             const list = [];
             for (let i = 0; i < per; i++) list.push(k++ % wallCards.length);
-            for (const idx of list.concat(list)) items += `<div class="shot" data-shot="wall:${idx}" data-deck="1" data-w="420" data-h="290" data-s="${wallScale}"></div>`;
+            for (const idx of (lite ? list : list.concat(list))) items += `<div class="shot" data-shot="wall:${idx}" data-deck="1" data-w="420" data-h="290" data-s="${wallScale}"></div>`;
             cols += `<div class="col ${c % 2 ? 'down' : ''}" style="--t:${30 + (c % 3) * 9}s${lite ? ';animation:none' : ''}">${items}</div>`;
           }
           return `<div class="wall">${cols}</div><div class="wallfade"></div>
             <div class="wallmsg wrap">
               <div class="eyebrow in" style="--d:.8s">Your cards</div>
-              <div class="mega zoom" style="--d:1.1s;font-size:clamp(56px,11vw,160px)"><span class="beat grad">${cnt(T.uniqueCards, 1100, 2000)}</span></div>
+              <div class="mega zoom" style="--d:1.1s"><span class="beat grad">${cnt(T.uniqueCards, 1100, 2000)}</span></div>
               <div class="h2 in" style="--d:1.6s">different cards crossed your screen.</div>
               <div class="lead in" style="--d:2.2s">Here are a few of them, straight from your collection.</div>
             </div>`;
@@ -856,11 +857,11 @@
         html: () => {
           const R = 150, len = Math.PI * R, f = clamp(r, 0, 1);
           const order = names.map((_, k) => k).filter((k) => k < B.length).sort((a, b) => B[b] - B[a]);
-          const spots = order.length <= 2 ? [[38, 48], [70, 52]] : order.length === 3 ? [[46, 52], [78, 28], [74, 76]] : [[46, 52], [82, 24], [80, 78], [16, 20]];
+          const spots = order.length <= 2 ? [[34, 50], [74, 50]] : order.length === 3 ? [[30, 56], [78, 24], [80, 80]] : [[46, 52], [82, 24], [80, 78], [16, 20]];
           const box = Math.min(innerHeight * 0.42, 340);
           const bub = order.map((k, i) => {
             const share = B[k] / tb;
-            const d = Math.max(64, Math.sqrt(share) * box * 0.82);
+            const d = Math.max(58, Math.min(box * 0.58, Math.sqrt(share) * box * 0.72));
             const [x, y] = spots[i] || [50, 50];
             return `<div class="bub" style="--d:${(1.4 + i * 0.25).toFixed(2)}s;width:${d}px;height:${d}px;left:calc(${x}% - ${d / 2}px);top:calc(${y}% - ${d / 2}px);background:radial-gradient(circle at 35% 30%,#fff8,${colors[k] || '#fff'} 45%,${colors[k] || '#fff'});color:${k === 0 ? '#fff' : '#0b1020'}"><div><b>${pct(share)}%</b><small>${esc(names[k] || '')}</small></div></div>`;
           }).join('');
@@ -897,13 +898,17 @@
           </div></div></div>
         </div>`,
       enter: (el) => {
-        later(() => music.riser(2.1), 250);
-        later(() => {
+        const reveal = () => {
           el.querySelector('.wrap').classList.add('reveal');
           setTheme(ARCH.pal);
           music.impact(); music.setEnergy(3);
           FX.pop(); FX.burst(innerWidth / 2, innerHeight / 2, 120); BG.ring();
-        }, 2400);
+        };
+        if (document.body.classList.contains('lite')) reveal();
+        else {
+          later(() => music.riser(2.1), 250);
+          later(reveal, 2400);
+        }
       },
     });
 

@@ -181,12 +181,46 @@
   }
 
   function stripMarkup(s) {
-    return String(s || '')
+    return tidyCardText(String(s || '')
       .replace(/\[sound:[^\]]*\]/g, '')
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-      .replace(/<\/?[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+      .replace(/<\/?[^>]+>/g, ' '));
+  }
+
+  function tidyCardText(s) {
+    let text = String(s || '').replace(/\s+/g, ' ').trim();
+    // Academy sentences wrap the target word in tags and leave spaces around it.
+    // CJK does not use those spaces, so drop them beside Han, kana, and hangul.
+    text = text.replace(/([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])\s+(?=[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])/g, '$1');
+    text = text.replace(/\s+([，。！？、,.!?])/g, '$1');
+    return text;
+  }
+
+  function richMarkup(s, lang) {
+    const src = String(s || '')
+      .replace(/\[sound:[^\]]*\]/g, '')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    const parts = [];
+    const re = /<\/?(strong|b|em)\b[^>]*>/gi;
+    let last = 0;
+    let m;
+    while ((m = re.exec(src))) {
+      if (m.index > last) parts.push({ text: src.slice(last, m.index) });
+      const tag = m[1].toLowerCase();
+      parts.push({ tag: m[0].charAt(1) === '/' ? '/' + tag : tag });
+      last = m.index + m[0].length;
+    }
+    if (last < src.length) parts.push({ text: src.slice(last) });
+    const html = parts.map((part) => {
+      if (part.tag) return part.tag.charAt(0) === '/' ? '</' + part.tag.slice(1) + '>' : '<' + part.tag + '>';
+      const plain = tidyCardText(String(part.text || '').replace(/<\/?[^>]+>/g, ' '));
+      const lead = /^\s/.test(part.text) ? ' ' : '';
+      const tail = /\s$/.test(part.text) ? ' ' : '';
+      return lead + rubySyntax(plain, lang) + tail;
+    }).join('');
+    return html
+      .replace(/([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])\s+/g, '$1')
+      .replace(/\s+([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af])/g, '$1');
   }
 
   function parseMaybeJson(value) {
@@ -448,9 +482,10 @@
     const jsonMeaning = meaningFromJson(value);
     if (jsonMeaning) value = jsonMeaning;
     else if (isNonText(value)) return '';
-    const text = stripMarkup(Array.isArray(value) ? value.join(' ') : value);
+    const raw = Array.isArray(value) ? value.join(' ') : value;
+    const text = stripMarkup(raw);
     if (!text || isNonText(text)) return '';
-    return ruby ? rubySyntax(text, lang) : plainSyntax(text);
+    return ruby ? richMarkup(raw, lang) : plainSyntax(text);
   }
 
   function looksLikeImage(value, type) {
@@ -469,7 +504,9 @@
 
   const CARD_CSS = `
     .aw-body{background:#fff;color:#1a1228;font-family:"Segoe UI","Noto Sans","Noto Sans JP","Noto Sans SC","Noto Sans TC","Noto Sans KR",sans-serif;padding:18px 16px;text-align:center}
-    .mgk-card{unicode-bidi:plaintext;padding-bottom:46px}
+    .mgk-card{unicode-bidi:plaintext;padding-bottom:54px}
+    .mgk-sent strong,.mgk-sent b,.mgk-word strong,.mgk-word b{font-weight:800;color:#6d28d9}
+    .mgk-sent em,.mgk-word em{font-style:italic}
     .mgk-card[lang=ja]{font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;line-break:strict}
     .mgk-card[lang=zh],.mgk-card[lang=cmn]{font-family:"Noto Sans SC","PingFang SC","Noto Sans JP",sans-serif;line-break:strict}
     .mgk-card[lang=yue]{font-family:"Noto Sans TC","PingFang TC","Noto Sans JP",sans-serif;line-break:strict}
@@ -538,15 +575,15 @@
       word = plainSyntax(plain.word);
       wordHtml = rubySyntax(plain.word, lang);
       if (plain.reading && plain.reading !== plain.word) reading = displayReading(plainSyntax(plain.reading) || plain.reading, lang);
-      sentence = plainSyntax(plain.sentence);
-      sentenceHtml = rubySyntax(plain.sentence, lang);
+      sentence = plainSyntax(stripMarkup(plain.sentence));
+      sentenceHtml = richMarkup(plain.sentence, lang);
     } else if (courseParts) {
       word = plainSyntax(courseParts[0] || card.primaryField || '');
       wordHtml = rubySyntax(courseParts[0] || card.primaryField || '', lang);
       const pronunciation = /^(2|3)$/.test(String(card.cardTypeId || '')) || /pronun/i.test((cardType && cardType.name) || '');
       if (!pronunciation) {
-        sentence = plainSyntax(courseParts[1] || '');
-        sentenceHtml = rubySyntax(courseParts[1] || '', lang);
+        sentence = plainSyntax(stripMarkup(courseParts[1] || ''));
+        sentenceHtml = richMarkup(courseParts[1] || '', lang);
       }
       translation = courseMeaning(courseParts);
     }
@@ -618,8 +655,9 @@
     const open = `<div class="mgk-card" lang="${escapeHtml(lang || '')}" dir="${dir}">`;
     const body = `<div class="mgk-kicker">${escapeHtml(langName(lang))}</div><div class="mgk-word">${wordHtml || escapeHtml(word)}</div>${reading ? `<div class="mgk-read">${escapeHtml(reading)}</div>` : ''}${sentence && sentence !== word ? `<div class="mgk-sent">${sentenceHtml || escapeHtml(sentence)}</div>` : ''}${img}`;
     const q = `${open}${body}</div>`;
-    // The answer adds the meaning. With no meaning, keep the reading and sentence once.
-    const a = `${open}${body}${translation ? `<div class="mgk-tr">${escapeHtml(translation)}</div>` : ''}</div>`;
+    // The answer adds the meaning. With no meaning, add the deck and fail count so the two sides differ.
+    const fallback = [deckName || '', (Number(card.failCount) || 0) > 0 ? 'Failed ' + (Number(card.failCount) || 0) + '×' : ''].filter(Boolean).join(' · ');
+    const a = `${open}${body}${translation ? `<div class="mgk-tr">${escapeHtml(translation)}</div>` : (fallback ? `<div class="mgk-tr">${escapeHtml(fallback)}</div>` : '')}</div>`;
     return {
       cid: card.id,
       q, a, css: CARD_CSS, ord: 0,
@@ -852,7 +890,9 @@
       const type = typesById[idKey(card.cardTypeId)];
       const course = isCourseCard(card, type);
       const lang = d.lang || (!course && type && type.lang) || '';
-      return renderCard(card, label, lang, type);
+      const fails = failCard.get(cid);
+      const view = fails == null ? card : Object.assign({}, card, { failCount: fails });
+      return renderCard(view, label, lang, type);
     }
 
     let first = null, firstWasNew = false;
@@ -902,26 +942,17 @@
 
     const seen = Array.from(perCard.keys()).filter((cid) => cardsById[idKey(cid)]);
     const rng = mulberry32(year * 7919 + seen.length);
-    const sample = seen.slice();
-    for (let i = sample.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [sample[i], sample[j]] = [sample[j], sample[i]];
-    }
     const wall = [];
-    for (const cid of sample.slice(0, 60)) {
+    for (const cid of seen) {
       const shot = rendered(cid);
       if (!shot) continue;
       const html = shot.q;
       const hasImg = /<img\b/i.test(html);
-      wall.push({ score: (hasImg ? 2 : 0) + rng(), item: { html, css: shot.css, ord: 0, deck: shot.deck } });
-      if (wall.length >= 40) break;
+      const hasSent = /mgk-sent/.test(html);
+      wall.push({ score: (hasImg ? 4 : 0) + (hasSent ? 2 : 0) + rng(), item: { html, css: shot.css, ord: 0, deck: shot.deck } });
     }
     wall.sort((a, b) => b.score - a.score);
     cardsOut.wall = wall.slice(0, WALL_SIZE).map((w) => w.item);
-    for (let i = cardsOut.wall.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [cardsOut.wall[i], cardsOut.wall[j]] = [cardsOut.wall[j], cardsOut.wall[i]];
-    }
 
     const passRate = total ? 1 - buttons[0] / total : 0;
     base.empty = false;

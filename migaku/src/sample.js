@@ -184,7 +184,120 @@
     return data;
   }
 
-  const api = { buildSnapshot, computeSample };
+  // Fixture shaped like a real multi-language account: five languages, one bar
+  // at 95%, Academy sentences with emphasis tags, long Spanish and French
+  // sentences, and a 27-character deck name. No real study data.
+  function buildRetestSnapshot(year) {
+    year = year || new Date().getFullYear();
+    const decks = [
+      { id: 1, name: 'Mandarin Academy - Level 1', lang: 'zh', del: 0 },
+      { id: 2, name: 'Core Japanese', lang: 'ja', del: 0 },
+      { id: 3, name: 'Cantonese daily', lang: 'yue', del: 0 },
+      { id: 4, name: 'Spanish reader', lang: 'es', del: 0 },
+      { id: 5, name: 'French words', lang: 'fr', del: 0 },
+      { id: 6, name: 'Mandarin sentences', lang: 'zh', del: 0 },
+    ];
+    const encoded = '~' + 'Rml4dHVyZUVuY29kZWRDb3Vyc2VGaWVsZE5vdFJlYWQ'.repeat(10);
+    const cards = [];
+    const specs = [
+      [1, 4, '建议[jian4 yi4;n]', '老师的 <strong>建议</strong> 我们会考虑的。', encoded, 8],
+      [1, 4, '设备[she4 bei4;n]', '这些 <strong>设备</strong> 很好买。', encoded, 28],
+      [2, 1, '逆転勝ち', 'ぎゃくてんがち', '逆転勝ちを収めた。', 12],
+      [3, 1, '得閒', 'dak1 haan4', '得閒飲茶。', 9],
+      [4, 1, 'hablar', '', '¿Habla en serio o me está gastando una broma?', 14],
+      [5, 1, 'meute', '', 'La meute a traversé la ville après Tchernobyl, et la phrase continue encore pour remplir toute la carte.', 22],
+      [6, 1, '学习', 'xuéxí', '我每天学习中文。', 16],
+    ];
+    specs.forEach((spec, i) => {
+      const sentence = spec[1] === 4 ? spec[3] : spec[4];
+      cards.push({
+        id: 2000 + i,
+        deckId: spec[0],
+        cardTypeId: spec[1],
+        primaryField: spec[2],
+        secondaryField: sentence,
+        fields: spec[1] === 4 ? spec[4] : [spec[2], sentence, 'meaning', svgImage(spec[2], 20 + i * 18)].join('\u001f'),
+        words: spec[2],
+        interval: spec[5],
+        failCount: 0,
+        reviewCount: 0,
+        del: 0,
+      });
+    });
+    for (let i = 0; i < 920; i++) {
+      const deck = decks[i % decks.length];
+      cards.push({
+        id: 3000 + i,
+        deckId: deck.id,
+        cardTypeId: 1,
+        primaryField: '词' + i,
+        secondaryField: '',
+        fields: '',
+        words: '',
+        interval: 4,
+        failCount: 0,
+        reviewCount: 0,
+        del: 0,
+      });
+    }
+    const cardTypes = [
+      { id: 4, lang: 'es', name: 'Course Word', del: 0, fields: [{ name: '', type: 'TEXT' }] },
+      { id: 1, lang: 'zh', name: 'Migaku', del: 0, fields: [{ name: 'Word' }, { name: 'Sentence' }, { name: 'Translation' }] },
+    ];
+    // Japanese is 95% of the Mandarin bar. Academy is not the longest deck bar,
+    // so the 27-character name has to stay inside a shorter fill.
+    const langReviews = [
+      [6, 1400],
+      [1, 900],
+      [2, 2185],
+      [3, 900],
+      [4, 700],
+      [5, 640],
+    ];
+    const reviews = [];
+    const start = Stats.dateToDay(new Date(year, 0, 1));
+    let dayOffset = 0;
+    let seq = 0;
+    const learned = new Set();
+    langReviews.forEach(([deckId, count]) => {
+      const deckCards = cards.filter((card) => card.deckId === deckId);
+      for (let i = 0; i < count; i++) {
+        const card = deckCards[i % deckCards.length];
+        const day = start + (dayOffset % 120);
+        dayOffset += 1;
+        const when = new Date(year, 0, 1 + (dayOffset % 120), 15, seq % 60, seq % 50);
+        seq += 1;
+        // 80% Pass, 12% Fail, 8% New, matching the recall overlap Jon saw.
+        const bucket = seq % 100;
+        let type = 2;
+        if (bucket < 12) type = 1;
+        else if (bucket < 20) type = 0;
+        if (!learned.has(card.id)) learned.add(card.id);
+        reviews.push({ id: when.getTime(), day, cardId: card.id, deckId, type, duration: 8, del: 0 });
+        card.reviewCount += 1;
+        if (type === 1) card.failCount += 1;
+      }
+    });
+    // Nemesis and glow-up need repeated fails on the Academy cards.
+    [[2000, 8, 1], [2001, 6, 1]].forEach(([cardId, n, deckId]) => {
+      for (let i = 0; i < n; i++) {
+        const when = new Date(year, 2, 3, 16, i, cardId % 50);
+        reviews.push({ id: when.getTime(), day: start + 62, cardId, deckId, type: 1, duration: 8, del: 0 });
+      }
+    });
+    cards[1].interval = 28;
+    return { decks, cards, reviews, cardTypes, sample: true };
+  }
+
+  function computeRetest(year, today) {
+    const y = year || new Date().getFullYear();
+    const data = Stats.compute(buildRetestSnapshot(y), y, today || Stats.migakuToday());
+    data.sample = true;
+    data.years = [y];
+    return data;
+  }
+
+  const api = { buildSnapshot, computeSample, buildRetestSnapshot, computeRetest };
   root.MigakuFlashbackSample = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

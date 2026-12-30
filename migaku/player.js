@@ -117,6 +117,10 @@
         return;
       }
       const params = new URLSearchParams(location.search);
+      if (params.get('fixture') === 'retest') {
+        await play(MigakuFlashbackSample.computeRetest(Number(params.get('year')) || year));
+        return;
+      }
       if (params.get('sample') === '1' || location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
         await play(MigakuFlashbackSample.computeSample(Number(params.get('year')) || year));
         return;
@@ -158,5 +162,8 @@
 
   try { parent.postMessage({ type: 'flashback-ready' }, '*'); } catch (e) { /* */ }
 
-  if (window.parent === window) start({ sample: true });
+  if (window.parent === window) {
+    const fixture = new URLSearchParams(location.search).get('fixture');
+    start(fixture === 'retest' ? {} : { sample: true });
+  }
 })();
